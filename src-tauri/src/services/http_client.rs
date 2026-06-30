@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use reqwest::{Client, Request, Response};
+use reqwest::{Client, Method, Response, Url};
 use tokio::sync::Mutex;
 
 use crate::error::{AppError, AppResult};
@@ -59,93 +59,71 @@ impl HttpClient {
         &self.inner
     }
 
-    /// Send a request. If 401 and a refresh callback is available, refresh
-    /// once and retry the original request. The caller is responsible for
-    /// constructing a request that is safe to retry (i.e. side-effect-free,
-    /// or idempotent).
-    pub async fn send(&self, mut req: Request) -> AppResult<Response> {
-        let access = {
-            let guard = self.tokens.lock().await;
-            guard.as_ref().map(|t| t.access_token.clone())
-        };
-        if let Some(token) = &access {
-            req = req.bearer_auth(token);
-        }
+    /// Build and send a request. If 401, refresh once and retry.
+    /// The caller passes method + url + optional body; the function attaches
+    /// Bearer auth and handles retry transparently.
+    pub async fn execute(
+        &self,
+        method: Method,
+        url: Url,
+        body: Option<reqwest::Body>,
+    ) -> AppResult<Response> {
+        let access = self.current_access_token().await;
 
-        let resp = self.inner.execute(req.try_clone().ok_or_else(|| {
-            AppError::Internal("request body not cloneable; build via execute_parts".to_string())
-        })?).await?;
+        // reqwest::Body is not Clone; if the caller supplies a body, we have
+        // to move it into the first request and rebuild for the retry.
+        // For GET/HEAD (body = None) the retry is just a fresh request.
+        let mut first = self.inner.request(method.clone(), url.clone());
+        if let Some(b) = body {
+            first = first.body(b);
+        }
+        if let Some(token) = &access {
+            first = first.bearer_auth(token);
+        }
+        let resp = first
+            .send()
+            .await
+            .map_err(|e| AppError::Network(e.to_string()))?;
 
         if resp.status() != reqwest::StatusCode::UNAUTHORIZED {
             return Ok(resp);
         }
 
-        // 401: refresh and retry once.
+        // 401: refresh and retry once. Body was already consumed by the
+        // first attempt; for safe retry, callers should pass None for
+        // non-idempotent operations. (Stage B is GET-only.)
         tracing::info!("http: 401 received, attempting token refresh");
-        let refresh_token = {
-            let guard = self.tokens.lock().await;
-            guard.as_ref().map(|t| t.refresh_token.clone())
-        };
-        let refresh_token = refresh_token.ok_or_else(|| {
-            AppError::Auth("401 received but no refresh_token in cache".to_string())
-        })?;
+        let refresh_token = self
+            .tokens
+            .lock()
+            .await
+            .as_ref()
+            .map(|t| t.refresh_token.clone())
+            .ok_or_else(|| {
+                AppError::Auth("401 received but no refresh_token in cache".to_string())
+            })?;
 
         let new_pair = (self.refresh)(refresh_token)
             .await
             .map_err(|e| AppError::Auth(format!("refresh join: {e}")))??;
         self.set_tokens(new_pair.clone()).await?;
 
-        let retry = req.bearer_auth(&new_pair.access_token);
-        let retry_resp = self.inner.execute(retry).await?;
+        let retry = self
+            .inner
+            .request(method, url)
+            .bearer_auth(&new_pair.access_token);
+        let retry_resp = retry
+            .send()
+            .await
+            .map_err(|e| AppError::Network(e.to_string()))?;
         Ok(retry_resp)
     }
 
-    /// Build and send a request from primitive parts (works around
-    /// reqwest::Request body-not-cloneable constraint when caller doesn't
-    /// already have a Request object). Same auth/retry behavior as `send`.
-    pub async fn execute(
-        &self,
-        method: reqwest::Method,
-        url: reqwest::Url,
-        body: Option<reqwest::Body>,
-    ) -> AppResult<Response> {
-        let access = {
-            let guard = self.tokens.lock().await;
-            guard.as_ref().map(|t| t.access_token.clone())
-        };
-
-        let mut builder = self
-            .inner
-            .request(method.clone(), url.clone())
-            .bearer_auth(access.as_deref().unwrap_or(""));
-        if let Some(b) = body {
-            builder = builder.body(b);
-        }
-        let resp = builder.send().await?;
-
-        if resp.status() != reqwest::StatusCode::UNAUTHORIZED {
-            return Ok(resp);
-        }
-
-        let refresh_token = {
-            let guard = self.tokens.lock().await;
-            guard.as_ref().map(|t| t.refresh_token.clone())
-        };
-        let refresh_token = refresh_token.ok_or_else(|| {
-            AppError::Auth("401 received but no refresh_token in cache".to_string())
-        })?;
-
-        let new_pair = (self.refresh)(refresh_token)
+    async fn current_access_token(&self) -> Option<String> {
+        self.tokens
+            .lock()
             .await
-            .map_err(|e| AppError::Auth(format!("refresh join: {e}")))??;
-        self.set_tokens(new_pair.clone()).await?;
-
-        let retry_resp = self
-            .inner
-            .request(method, url)
-            .bearer_auth(&new_pair.access_token)
-            .send()
-            .await?;
-        Ok(retry_resp)
+            .as_ref()
+            .map(|t| t.access_token.clone())
     }
 }

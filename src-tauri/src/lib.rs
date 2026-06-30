@@ -1,8 +1,6 @@
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
 use tauri::Manager;
-use tauri::tray::{
-    menu::{Menu, MenuItem},
-    TrayIconBuilder,
-};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
 use tracing_subscriber::EnvFilter;
 

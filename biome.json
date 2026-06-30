@@ -16,7 +16,8 @@
       "!**/coverage",
       "!**/playwright-report",
       "!**/test-results",
-      "!src/components/ui"
+      "!src/components/ui",
+      "!src/routeTree.gen.ts"
     ]
   },
   "formatter": {
