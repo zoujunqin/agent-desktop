@@ -21,6 +21,24 @@ thiserror = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
+# Tauri 2 official plugins (Stage B1)
+tauri-plugin-updater = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-log = "2"
+tauri-plugin-window-state = "2"
+tauri-plugin-os = "2"
+tauri-plugin-shell = "2"
+tauri-plugin-single-instance = "2"
+
+# Services (Stages B4-B6)
+keyring = { version = "3", features = ["apple-native", "windows-native"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest-eventsource = "0.6"
+tokio = { version = "1", features = ["sync", "rt-multi-thread", "macros"] }
+futures = "0.3"
+
 [profile.release]
 panic = "abort"
 codegen-units = 1

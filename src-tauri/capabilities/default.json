@@ -3,5 +3,15 @@
   "identifier": "default",
   "description": "Default capabilities for the main window",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "updater:default",
+    "autostart:default",
+    "global-shortcut:default",
+    "notification:default",
+    "log:default",
+    "window-state:default",
+    "os:default",
+    "shell:default"
+  ]
 }
