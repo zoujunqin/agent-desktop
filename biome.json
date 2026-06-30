@@ -15,7 +15,8 @@
       "!**/src-tauri/gen",
       "!**/coverage",
       "!**/playwright-report",
-      "!**/test-results"
+      "!**/test-results",
+      "!src/components/ui"
     ]
   },
   "formatter": {
@@ -49,6 +50,11 @@
     "formatter": {
       "indentWidth": 2,
       "trailingCommas": "none"
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
     }
   },
   "assist": {
