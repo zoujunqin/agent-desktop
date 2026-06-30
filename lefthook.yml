@@ -1,0 +1,27 @@
+pre-commit:
+  parallel: true
+  commands:
+    biome-check:
+      glob: "*.{js,ts,jsx,tsx,json,css}"
+      run: pnpm exec biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+      stage_fixed: true
+    tsc-check:
+      glob: "*.{ts,tsx}"
+      run: pnpm exec tsc -b
+      skip:
+        - merge
+        - rebase
+
+commit-msg:
+  parallel: false
+  commands:
+    commitlint:
+      run: pnpm exec commitlint --edit {1}
+
+pre-push:
+  parallel: false
+  commands:
+    tsc-full:
+      run: pnpm exec tsc -b --force
+    biome-ci:
+      run: pnpm exec biome ci
